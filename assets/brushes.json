@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "brushes": [
+    {
+      "name": "Молив",
+      "shape": "round",
+      "size": 6.0,
+      "hardness": 0.95,
+      "opacity": 1.0,
+      "pressureSize": true,
+      "pressureOpacity": false,
+      "spacing": 0.15
+    },
+    {
+      "name": "Маркер",
+      "shape": "round",
+      "size": 28.0,
+      "hardness": 0.9,
+      "opacity": 0.85,
+      "pressureSize": false,
+      "pressureOpacity": false,
+      "spacing": 0.2
+    },
+    {
+      "name": "Аерограф",
+      "shape": "spray",
+      "size": 48.0,
+      "hardness": 0.3,
+      "opacity": 0.35,
+      "pressureSize": false,
+      "pressureOpacity": true,
+      "spacing": 0.08,
+      "tiltInfluence": 0.3,
+      "sprayRadius": 1.1,
+      "sprayDensity": 0.7
+    },
+    {
+      "name": "Калиграфия",
+      "shape": "calligraphy",
+      "size": 36.0,
+      "hardness": 1.0,
+      "opacity": 1.0,
+      "pressureSize": true,
+      "pressureOpacity": false,
+      "spacing": 0.04,
+      "angle": 45.0,
+      "tiltInfluence": 1.0,
+      "aspect": 0.2
+    },
+    {
+      "name": "Мека",
+      "shape": "round",
+      "size": 60.0,
+      "hardness": 0.0,
+      "opacity": 0.5,
+      "pressureSize": true,
+      "pressureOpacity": true,
+      "spacing": 0.1
+    },
+    {
+      "name": "Гума",
+      "shape": "round",
+      "size": 40.0,
+      "hardness": 0.8,
+      "opacity": 1.0,
+      "pressureSize": true,
+      "pressureOpacity": false,
+      "spacing": 0.2
+    }
+  ]
+}
