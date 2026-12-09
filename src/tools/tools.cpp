@@ -2,17 +2,36 @@
 #include "tools/tools.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
 namespace kotopaint {
+namespace {
+constexpr float kPi = 3.14159265358979323846f;
+
+Rgba8 rainbowColor(float hue, std::uint8_t alpha) {
+    constexpr Rgba8 palette[] = {
+        {235, 49, 88, 255}, {243, 145, 31, 255}, {226, 195, 25, 255},
+        {28, 173, 101, 255}, {46, 115, 230, 255}, {156, 65, 216, 255},
+    };
+    const int index = static_cast<int>(hue);
+    const auto& from = palette[index];
+    const auto& to = palette[(index + 1) % 6];
+    const float fraction = hue - index;
+    const auto mix = [fraction](int a, int b) {
+        return static_cast<std::uint8_t>(std::lround(a + (b - a) * fraction));
+    };
+    return {mix(from.r, to.r), mix(from.g, to.g), mix(from.b, to.b), alpha};
+}
+}  // namespace
 
 void StrokeEngine::update(LayerStack& layers, History& history,
                           const ToolSettings& tool, const PenState& pen,
                           bool insideCanvas, float canvasX, float canvasY) {
     // Инструмент "Селекция" не рисува — очертава правоъгълна маркийка.
     if (tool.tool == ToolType::Select) {
-        active_ = false;
+        if (active_) finish(history);
         handleSelect(layers, pen, insideCanvas, canvasX, canvasY);
         return;
     }
@@ -44,6 +63,9 @@ void StrokeEngine::begin(LayerStack& layers, History& history, const ToolSetting
     cw_     = layers.width();
     ch_     = layers.height();
     residual_ = 0.0f;
+    hue_ = 0.0f;
+    previousStampX_ = x;
+    previousStampY_ = y;
     lastX_    = x;
     lastY_    = y;
     lastP_    = pressure;
@@ -77,30 +99,73 @@ void StrokeEngine::stampAll(const ToolSettings& tool, float x, float y, float pr
                             float tiltX, float tiltY) {
     if (!target_) return;
 
-    const float px = static_cast<float>(cw_ - 1) - x;   // огледално по X
-    const float py = static_cast<float>(ch_ - 1) - y;   // огледално по Y
+    if (tool.rainbow && !eraser_) {
+        const float distance = std::hypot(x - previousStampX_, y - previousStampY_);
+        hue_ = std::fmod(hue_ + distance / 42.0f, 6.0f);
+    }
+    previousStampX_ = x;
+    previousStampY_ = y;
+    const Rgba8 color = tool.rainbow && !eraser_ ? rainbowColor(hue_, tool.color.a) : tool.color;
 
-    stampBrush(*target_, x, y, pressure, tiltX, tiltY, tool.brush, tool.color, eraser_, tool.pixelMode);
+    stampBrush(*target_, x, y, pressure, tiltX, tiltY, tool.brush, color, eraser_, tool.pixelMode);
+    if (tool.symmetry == Symmetry::None) return;
+
+    const float centerX = (cw_ - 1) * 0.5f;
+    const float centerY = (ch_ - 1) * 0.5f;
+    const float dx = x - centerX;
+    const float dy = y - centerY;
+
+    struct Point { float x; float y; };
+    std::array<Point, 2 * kMaxSymmetryCopies> stamped;
+    stamped[0] = {x, y};
+    int stampCount = 1;
+
+    BrushParams brush = tool.brush;
+    float tipAngle = brush.angle;
+    if (brush.shape == StampShape::Calligraphy && brush.tiltInfluence > 0.0f) {
+        tipAngle += brush.tiltInfluence * (std::atan2(tiltY, tiltX) * 180.0f / kPi - 90.0f);
+    }
+    brush.tiltInfluence = 0.0f;
+
+    auto copy = [&](float angle, bool mirror) {
+        const float radians = angle * kPi / 180.0f;
+        const float c = std::cos(radians);
+        const float s = angle == 180.0f ? 0.0f : std::sin(radians);
+        const float mx = mirror ? -dx : dx;
+        const float xx = centerX + c * mx - s * dy;
+        const float yy = centerY + s * mx + c * dy;
+        for (int i = 0; i < stampCount; ++i) {
+            if (std::abs(stamped[i].x - xx) < 0.001f && std::abs(stamped[i].y - yy) < 0.001f) return;
+        }
+        stamped[stampCount++] = {xx, yy};
+        brush.angle = angle + (mirror ? 180.0f - tipAngle : tipAngle);
+        const StampTransform transform{x, y, radians, mirror};
+        stampBrush(*target_, xx, yy, pressure, 0.0f, 0.0f, brush, color, eraser_, tool.pixelMode, &transform);
+    };
 
     switch (tool.symmetry) {
-        case Symmetry::Horizontal:   // огледало ляво-дясно
-            stampBrush(*target_, px, y, pressure, -tiltX, tiltY,
-                       tool.brush, tool.color, eraser_, tool.pixelMode);
+        case Symmetry::Horizontal:
+            copy(0.0f, true);
             break;
-        case Symmetry::Vertical:     // огледало горе-долу
-            stampBrush(*target_, x, py, pressure, tiltX, -tiltY,
-                       tool.brush, tool.color, eraser_, tool.pixelMode);
+        case Symmetry::Vertical:
+            copy(180.0f, true);
             break;
-        case Symmetry::Quad:         // четири квадранта
-            stampBrush(*target_, px, y, pressure, -tiltX, tiltY,
-                       tool.brush, tool.color, eraser_, tool.pixelMode);
-            stampBrush(*target_, x, py, pressure, tiltX, -tiltY,
-                       tool.brush, tool.color, eraser_, tool.pixelMode);
-            stampBrush(*target_, px, py, pressure, -tiltX, -tiltY,
-                       tool.brush, tool.color, eraser_, tool.pixelMode);
+        case Symmetry::Quad:
+            copy(0.0f, true);
+            copy(180.0f, true);
+            copy(180.0f, false);
             break;
+        case Symmetry::Rotation:
+        case Symmetry::Kaleidoscope: {
+            const int count = std::clamp(tool.symmetryCopies, 2, kMaxSymmetryCopies);
+            for (int i = 0; i < count; ++i) {
+                const float angle = 360.0f * i / count;
+                if (i != 0) copy(angle, false);
+                if (tool.symmetry == Symmetry::Kaleidoscope) copy(angle, true);
+            }
+            break;
+        }
         case Symmetry::None:
-        default:
             break;
     }
 }

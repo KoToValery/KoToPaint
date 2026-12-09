@@ -27,7 +27,7 @@ public:
     //   pixelMode     — режим "Пиксел": показва решетка при достатъчен мащаб
     Output draw(ImDrawList* dl, ImVec2 regionMin, ImVec2 regionMax,
                 const PenState& pen, float brushRadiusPx, bool eraser,
-                bool pixelMode = false);
+                bool pixelMode = false, bool interactive = true);
 
     float zoom() const { return zoom_; }
     void  zoomIn()  { setZoom(zoom_ * 1.25f); }

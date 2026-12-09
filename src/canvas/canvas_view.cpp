@@ -23,7 +23,7 @@ void CanvasView::resetView() {
 
 CanvasView::Output CanvasView::draw(ImDrawList* dl, ImVec2 regionMin, ImVec2 regionMax,
                                     const PenState& pen, float brushRadiusPx, bool eraser,
-                                    bool pixelMode) {
+                                    bool pixelMode, bool interactive) {
     Output out;
     if (!layers_ || !dl) return out;
     if (regionMax.x <= regionMin.x || regionMax.y <= regionMin.y) return out;
@@ -52,7 +52,7 @@ CanvasView::Output CanvasView::draw(ImDrawList* dl, ImVec2 regionMin, ImVec2 reg
     }
 
     // Зум с колелцето над региона — около позицията на курсора.
-    if (ImGui::IsMouseHoveringRect(regionMin, regionMax)) {
+    if (interactive && ImGui::IsMouseHoveringRect(regionMin, regionMax)) {
         const float wheel = ImGui::GetIO().MouseWheel;
         if (wheel != 0.0f) {
             const ImVec2 m = ImGui::GetIO().MousePos;
@@ -171,7 +171,7 @@ CanvasView::Output CanvasView::draw(ImDrawList* dl, ImVec2 regionMin, ImVec2 reg
     // Координати на писалката в платното.
     out.canvasX = (pen.x - regionMin.x - offset_.x) / zoom_;
     out.canvasY = (pen.y - regionMin.y - offset_.y) / zoom_;
-    out.hovered = (pen.x >= p0.x && pen.x < p1.x && pen.y >= p0.y && pen.y < p1.y);
+    out.hovered = interactive && (pen.x >= p0.x && pen.x < p1.x && pen.y >= p0.y && pen.y < p1.y);
 
     // Курсор с реален размер.
     if (out.hovered) {

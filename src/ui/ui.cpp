@@ -17,11 +17,11 @@
 namespace kotopaint {
 
 namespace {
-const ImVec4 kAccent = ImVec4(0.23f, 0.55f, 0.94f, 1.00f);   // един акцентен цвят
+const ImVec4 kAccent = ImVec4(0.37f, 0.30f, 0.77f, 1.00f);
 
 // Размери на оформлението (в логически пиксели).
 constexpr float kTopBarH  = 44.0f;
-constexpr float kLeftW    = 64.0f;
+constexpr float kLeftW    = 86.0f;
 constexpr float kRightW   = 280.0f;
 constexpr float kGap      = 8.0f;
 constexpr float kBtnH     = 28.0f;
@@ -93,15 +93,16 @@ const char* toolName(ToolType t) {
     }
 }
 
-// Име на режима на симетрия.
-const char* symmetryName(Symmetry s) {
-    switch (s) {
-        case Symmetry::Horizontal: return "Хор.";
-        case Symmetry::Vertical:   return "Верт.";
-        case Symmetry::Quad:       return "Квад";
-        case Symmetry::None:
-        default:                   return "Няма";
+const char* symmetryName(Symmetry mode) {
+    switch (mode) {
+        case Symmetry::Horizontal:   return "Ляво / дясно";
+        case Symmetry::Vertical:     return "Горе / долу";
+        case Symmetry::Quad:         return "Четири огледала";
+        case Symmetry::Rotation:     return "Въртене";
+        case Symmetry::Kaleidoscope: return "Калейдоскоп";
+        case Symmetry::None:         return "Свободно";
     }
+    return "";
 }
 }  // namespace
 
@@ -144,7 +145,7 @@ void Ui::applyTheme(bool dark) {
     ImGuiStyle& s = ImGui::GetStyle();
     s.WindowRounding    = 0.0f;   // прозорецът покрива целия екран
     s.ChildRounding     = 8.0f;
-    s.FrameRounding     = 6.0f;
+    s.FrameRounding     = 9.0f;
     s.PopupRounding     = 6.0f;
     s.GrabRounding      = 6.0f;
     s.ScrollbarRounding = 8.0f;
@@ -170,8 +171,8 @@ void Ui::applyTheme(bool dark) {
 
     if (dark) {
         c[ImGuiCol_WindowBg] = ImVec4(0.10f, 0.11f, 0.13f, 1.00f);
-        c[ImGuiCol_ChildBg]  = ImVec4(0.14f, 0.15f, 0.17f, 1.00f);
-        c[ImGuiCol_FrameBg]  = ImVec4(0.18f, 0.19f, 0.22f, 1.00f);
+        c[ImGuiCol_ChildBg]  = ImVec4(0.15f, 0.15f, 0.21f, 1.00f);
+        c[ImGuiCol_FrameBg]  = ImVec4(0.20f, 0.20f, 0.28f, 1.00f);
         c[ImGuiCol_Border]   = ImVec4(0.26f, 0.28f, 0.33f, 1.00f);
         c[ImGuiCol_Text]     = ImVec4(0.92f, 0.93f, 0.95f, 1.00f);
     } else {
@@ -253,23 +254,34 @@ void Ui::drawTopBar(const EditorRefs& refs) {
     ImGui::SameLine(0, 16);
     if (ImGui::Button("Експорт PNG", ImVec2(130, kBtnH))) doExport(refs);
 
-    // Индикатор за инструмента.
     ImGui::SameLine(0, 16);
-    ImGui::TextDisabled("%s · %s · %.0f px",
-                        toolName(refs.tool.tool), presetNameOf(refs), refs.tool.brush.size);
+    const bool effectsActive = refs.tool.symmetry != Symmetry::None || refs.tool.rainbow;
+    if (effectsActive) ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
+    if (ImGui::Button("Ефекти", ImVec2(108, kBtnH))) ImGui::OpenPopup("drawing-effects");
+    if (effectsActive) ImGui::PopStyleColor();
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 4.0f),
+                            ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(310, 0), ImGuiCond_Always);
+    if (ImGui::BeginPopup("drawing-effects")) {
+        drawEffects(refs);
+        ImGui::EndPopup();
+    }
 
     // Превключвател на десния панел — подравнен вдясно.
     ImGui::SameLine();
-    const float btnW = 150.0f;
-    const float x = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - btnW;
-    if (x > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(x);
-    if (ImGui::Button(rightPanelOpen_ ? "Скрий панела" : "Покажи панела", ImVec2(btnW, kBtnH))) {
+    const float remaining = ImGui::GetContentRegionAvail().x;
+    const bool compact = remaining < 150.0f;
+    const float btnW = compact ? 78.0f : 150.0f;
+    if (remaining > btnW) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + remaining - btnW);
+    const char* panelAction = rightPanelOpen_ ? "Скрий панела" : "Покажи панела";
+    if (ImGui::Button(compact ? "Панел" : panelAction, ImVec2(btnW, kBtnH))) {
         rightPanelOpen_ = !rightPanelOpen_;
     }
+    if (compact) ImGui::SetItemTooltip("%s", panelAction);
 }
 
 void Ui::drawToolStrip(const EditorRefs& refs) {
-    const ImVec2 big(48, 48);
+    const ImVec2 big(ImGui::GetContentRegionAvail().x, 43);
 
     auto toolButton = [&](const char* label, const char* tip, ToolType type) {
         const bool selected = refs.tool.tool == type;
@@ -279,18 +291,18 @@ void Ui::drawToolStrip(const EditorRefs& refs) {
         if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", tip);
     };
 
-    toolButton("М", "Молив (P)", ToolType::Pencil);
+    toolButton("Молив", "Молив (P)", ToolType::Pencil);
     ImGui::Spacing();
-    toolButton("Г", "Гума (E)", ToolType::Eraser);
+    toolButton("Гума", "Гума (E)", ToolType::Eraser);
     ImGui::Spacing();
-    toolButton("С", "Селекция — правоъгълна маркийка (V)", ToolType::Select);
+    toolButton("Избор", "Селекция — правоъгълна маркийка (V)", ToolType::Select);
 
     // Режим "Пиксел" — превключвател (твърди пиксели, nearest-neighbor, решетка).
     ImGui::Spacing();
     {
         const bool on = refs.tool.pixelMode;
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
-        if (ImGui::Button("П", big)) refs.tool.pixelMode = !refs.tool.pixelMode;
+        if (ImGui::Button("Пиксел", big)) refs.tool.pixelMode = !refs.tool.pixelMode;
         if (on) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
             ImGui::SetItemTooltip("Режим „Пиксел“ — твърди пиксели и решетка");
@@ -311,7 +323,7 @@ void Ui::drawToolStrip(const EditorRefs& refs) {
     ImGui::Spacing();
 
     // Размер — вертикален слайдер, винаги видим.
-    ImGui::VSliderFloat("##size", ImVec2(48, 160), &refs.tool.brush.size, 1.0f, 300.0f, "");
+    ImGui::VSliderFloat("##size", ImVec2(big.x, 160), &refs.tool.brush.size, 1.0f, 300.0f, "");
     if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("Размер — клавиши [ и ]");
 
     char sz[16];
@@ -348,12 +360,12 @@ void Ui::drawBrushGrid(const EditorRefs& refs) {
         const bool hovered = ImGui::IsItemHovered();
 
         const ImVec2 q(p.x + w, p.y + h);
-        const ImU32 bg = selected ? IM_COL32(58, 140, 240, 255)
+        const ImU32 bg = selected ? ImGui::GetColorU32(kAccent)
                        : hovered  ? IM_COL32(70, 74, 84, 255)
                                   : IM_COL32(46, 48, 56, 255);
         dl->AddRectFilled(p, q, bg, 6.0f);
         dl->AddRect(p, q,
-                    selected ? IM_COL32(130, 185, 255, 255)
+                    selected ? IM_COL32(172, 157, 250, 255)
                              : IM_COL32(80, 84, 96, 255),
                     6.0f);
 
@@ -385,7 +397,9 @@ void Ui::drawBrushGrid(const EditorRefs& refs) {
         // Име под прегледа.
         const char* name = presets[static_cast<std::size_t>(i)].name.c_str();
         const ImVec2 ts = ImGui::CalcTextSize(name);
-        dl->AddText(ImVec2(p.x + (w - ts.x) * 0.5f, p.y + h - ts.y - 3.0f),
+        const float scale = std::min(1.0f, (w - 8.0f) / std::max(ts.x, 1.0f));
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * scale,
+                    ImVec2(p.x + (w - ts.x * scale) * 0.5f, p.y + h - ts.y * scale - 3.0f),
                     IM_COL32(232, 234, 240, 255), name);
 
         if (hovered) ImGui::SetItemTooltip("%s", name);
@@ -393,26 +407,43 @@ void Ui::drawBrushGrid(const EditorRefs& refs) {
     }
 }
 
-void Ui::drawSymmetry(const EditorRefs& refs) {
+void Ui::drawEffects(const EditorRefs& refs) {
     Symmetry& mode = refs.tool.symmetry;
-    struct Item { const char* label; Symmetry mode; };
-    const Item items[] = {
-        { "Няма", Symmetry::None },
-        { "Хор.", Symmetry::Horizontal },
-        { "Верт.", Symmetry::Vertical },
-        { "Квад", Symmetry::Quad },
+    constexpr Symmetry modes[] = {
+        Symmetry::None, Symmetry::Horizontal, Symmetry::Vertical,
+        Symmetry::Quad, Symmetry::Rotation, Symmetry::Kaleidoscope,
     };
-
+    constexpr const char* hints[] = {
+        "Един отпечатък под четката.",
+        "Огледало по вертикалната ос.",
+        "Огледало по хоризонталната ос.",
+        "Огледални отпечатъци в четирите части.",
+        "Завърта щриха около центъра на платното.",
+        "Завърта и отразява щриха около центъра.",
+    };
+    ImGui::TextUnformatted("Симетрия");
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
-    const float w = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
-    for (int i = 0; i < 4; ++i) {
+    const float width = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+    for (int i = 0; i < 6; ++i) {
         if (i % 2 != 0) ImGui::SameLine();
-        const bool selected = (mode == items[i].mode);
+        const bool selected = mode == modes[i];
         if (selected) ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
-        if (ImGui::Button(items[i].label, ImVec2(w, kBtnH))) mode = items[i].mode;
+        if (ImGui::Button(symmetryName(modes[i]), ImVec2(width, 36.0f))) mode = modes[i];
         if (selected) ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", hints[i]);
     }
-    ImGui::TextDisabled("Огледално рисуване спрямо центъра на платното.");
+
+    if (mode == Symmetry::Rotation || mode == Symmetry::Kaleidoscope) {
+        ImGui::TextUnformatted(mode == Symmetry::Kaleidoscope ? "Двойки отпечатъци" : "Брой отпечатъци");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::SliderInt("##effect-copies", &refs.tool.symmetryCopies, 2, kMaxSymmetryCopies);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Checkbox("Дъга", &refs.tool.rainbow);
+    ImGui::SetItemTooltip("Цветът се сменя по дължината на щриха.");
+    if (ImGui::Button("Готово", ImVec2(-1, kBtnH))) ImGui::CloseCurrentPopup();
 }
 
 void Ui::drawLayersPanel(const EditorRefs& refs) {
@@ -465,6 +496,27 @@ void Ui::drawLayersPanel(const EditorRefs& refs) {
 void Ui::drawRightPanel(const EditorRefs& refs) {
     BrushParams& brush = refs.tool.brush;
 
+    constexpr ImVec4 colors[] = {
+        {0.12f, 0.13f, 0.20f, 1.0f}, {0.94f, 0.25f, 0.37f, 1.0f},
+        {0.99f, 0.70f, 0.18f, 1.0f}, {0.18f, 0.70f, 0.44f, 1.0f},
+        {0.22f, 0.50f, 0.94f, 1.0f}, {0.61f, 0.31f, 0.90f, 1.0f},
+        {1.00f, 1.00f, 1.00f, 1.0f},
+    };
+    constexpr const char* names[] = {"Черно", "Червено", "Жълто", "Зелено", "Синьо", "Лилаво", "Бяло"};
+    ImGui::TextUnformatted("Бързи цветове");
+    const float colorWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 6) / 7;
+    for (int i = 0; i < 7; ++i) {
+        if (i != 0) ImGui::SameLine();
+        if (ImGui::ColorButton(names[i], colors[i], ImGuiColorEditFlags_NoTooltip, ImVec2(colorWidth, 26))) {
+            colorF_[0] = colors[i].x;
+            colorF_[1] = colors[i].y;
+            colorF_[2] = colors[i].z;
+            refs.tool.color = colorFromFloat(colorF_);
+        }
+        ImGui::SetItemTooltip("%s", names[i]);
+    }
+    ImGui::Spacing();
+
     if (ImGui::CollapsingHeader("Четки", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawBrushGrid(refs);
         ImGui::Spacing();
@@ -484,8 +536,8 @@ void Ui::drawRightPanel(const EditorRefs& refs) {
         ImGui::SliderFloat("##rop", &brush.opacity, 0.05f, 1.0f, "%.2f");
 
         ImGui::Spacing();
-        ImGui::Checkbox("Натиск → размер", &brush.pressureSize);
-        ImGui::Checkbox("Натиск → непрозрачност", &brush.pressureOpacity);
+        ImGui::Checkbox("Натиск за размер", &brush.pressureSize);
+        ImGui::Checkbox("Натиск за непрозрачност", &brush.pressureOpacity);
         ImGui::Spacing();
     }
 
@@ -493,11 +545,6 @@ void Ui::drawRightPanel(const EditorRefs& refs) {
         ImGui::Checkbox("Режим „Пиксел“", &refs.tool.pixelMode);
         ImGui::TextDisabled("Твърди пиксели без изглаждане,");
         ImGui::TextDisabled("nearest-neighbor зум и решетка.");
-        ImGui::Spacing();
-    }
-
-    if (ImGui::CollapsingHeader("Симетрия")) {
-        drawSymmetry(refs);
         ImGui::Spacing();
     }
 
@@ -554,6 +601,9 @@ CanvasView::Output Ui::drawEditor(const EditorRefs& refs) {
     float middleH = avail.y - kTopBarH - statusH - kGap * 2.0f;
     if (middleH < 1.0f) middleH = 1.0f;
 
+    constexpr ImGuiPopupFlags popupFlags = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+    const bool popupWasOpen = ImGui::IsPopupOpen(nullptr, popupFlags);
+
     // --- Горна лента ---
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 4));
     ImGui::BeginChild("##topbar", ImVec2(avail.x, kTopBarH), ImGuiChildFlags_Borders,
@@ -583,8 +633,11 @@ CanvasView::Output Ui::drawEditor(const EditorRefs& refs) {
         const ImVec2 rmax(rmin.x + rsz.x, rmin.y + rsz.y);
 
         const bool eraser = (refs.tool.tool == ToolType::Eraser) || refs.pen.eraser;
+        const bool popupOpen = popupWasOpen || ImGui::IsPopupOpen(nullptr, popupFlags);
+        suppressCanvasPress_ = refs.pen.down && (suppressCanvasPress_ || popupOpen);
         out = refs.view.draw(ImGui::GetWindowDrawList(), rmin, rmax, refs.pen,
-                             refs.tool.brush.size * 0.5f, eraser, refs.tool.pixelMode);
+                             refs.tool.brush.size * 0.5f, eraser, refs.tool.pixelMode,
+                             !popupOpen && !suppressCanvasPress_);
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
@@ -605,10 +658,10 @@ CanvasView::Output Ui::drawEditor(const EditorRefs& refs) {
 
 void Ui::drawStatusBar(const EditorRefs& refs, const CanvasView::Output& out) {
     ImGui::Separator();
-    ImGui::Text("Платно: %d x %d   Мащаб: %.0f%%   Инструмент: %s   Четка: %s   Размер: %.0f px   Симетрия: %s",
+    ImGui::Text("Платно: %d x %d   Мащаб: %.0f%%   Инструмент: %s   Четка: %s   Размер: %.0f px   Ефекти: %s%s",
                 refs.layers.width(), refs.layers.height(), refs.view.zoom() * 100.0f,
                 toolName(refs.tool.tool), presetNameOf(refs), refs.tool.brush.size,
-                symmetryName(refs.tool.symmetry));
+                symmetryName(refs.tool.symmetry), refs.tool.rainbow ? " + Дъга" : "");
 
     if (refs.tool.pixelMode) {
         ImGui::SameLine();

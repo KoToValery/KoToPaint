@@ -46,13 +46,14 @@ private:
     void drawRightPanel(const EditorRefs& refs);
     void drawBrushGrid(const EditorRefs& refs);
     void drawLayersPanel(const EditorRefs& refs);
-    void drawSymmetry(const EditorRefs& refs);
+    void drawEffects(const EditorRefs& refs);
     void drawStatusBar(const EditorRefs& refs, const CanvasView::Output& out);
     void doExport(const EditorRefs& refs);
 
     bool  darkTheme_      = true;
     bool  quitRequested_  = false;
     bool  rightPanelOpen_ = true;
+    bool  suppressCanvasPress_ = false;
     float colorF_[4]      = { 0.13f, 0.36f, 0.78f, 1.0f };
 
     bool hasExportStatus_ = false;

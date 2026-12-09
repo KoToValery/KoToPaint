@@ -11,8 +11,10 @@ namespace kotopaint {
 
 enum class ToolType { Pencil, Eraser, Select };
 
-// Режим на симетрия при рисуване (огледални отпечатъци).
-enum class Symmetry { None, Horizontal, Vertical, Quad };
+// Режим на симетрия при рисуване.
+enum class Symmetry { None, Horizontal, Vertical, Quad, Rotation, Kaleidoscope };
+
+inline constexpr int kMaxSymmetryCopies = 8;
 
 // Активни настройки на инструмента.
 struct ToolSettings {
@@ -21,6 +23,8 @@ struct ToolSettings {
     Rgba8       color{ 33, 92, 200, 255 };
     int         presetIndex = 0;   // избран пресет от библиотеката (Етап 3)
     Symmetry    symmetry = Symmetry::None;   // симетрия (Етап 4)
+    int         symmetryCopies = 4;
+    bool        rainbow = false;
     bool        pixelMode = false;           // режим "Пиксел" (Етап 5)
 };
 
@@ -65,6 +69,9 @@ private:
     float       lastP_  = 1.0f;
     float       lastTx_ = 0.0f;      // наклон X (за калиграфия)
     float       lastTy_ = 0.0f;      // наклон Y
+    float       hue_ = 0.0f;
+    float       previousStampX_ = 0.0f;
+    float       previousStampY_ = 0.0f;
     float       residual_ = 0.0f;    // натрупано разстояние от последния отпечатък
 
     // Състояние на инструмента "Селекция".

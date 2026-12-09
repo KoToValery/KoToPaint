@@ -35,6 +35,11 @@ inline std::uint32_t seedFromPos(float x, float y) {
     return hashU32(ix * 2654435761u ^ iy * 40503u ^ 0x9e3779b9u);
 }
 
+float patternAngle(float angle, const StampTransform* transform) {
+    if (!transform) return angle;
+    return transform->rotation + (transform->mirrorX ? kPi - angle : angle);
+}
+
 // Малка кръгла точка (използва се от спрея).
 void splatDot(TileCanvas& canvas, float cx, float cy, float radius,
               Rgba8 color, float coverage, bool eraser) {
@@ -152,18 +157,17 @@ void stampCalligraphy(TileCanvas& canvas, float cx, float cy, float radius,
 
 // Спрей: разпръснати малки точки; по-плътно в центъра.
 void stampSpray(TileCanvas& canvas, float cx, float cy, float radius,
-                const BrushParams& brush, float opacity, Rgba8 color, bool eraser) {
+                const BrushParams& brush, float opacity, Rgba8 color, bool eraser,
+                std::uint32_t seed, const StampTransform* transform) {
     const float spread = radius * std::max(brush.sprayRadius, 0.05f);
     const float dotR   = std::max(0.5f, radius * 0.12f);
-
-    std::uint32_t seed = seedFromPos(cx, cy);
 
     int count = static_cast<int>(brush.sprayDensity * radius * 1.5f);
     if (count < 1)   count = 1;
     if (count > 256) count = 256;
 
     for (int i = 0; i < count; ++i) {
-        const float a = rand01(seed) * 2.0f * kPi;
+        const float a = patternAngle(rand01(seed) * 2.0f * kPi, transform);
         const float r = std::sqrt(rand01(seed)) * spread;
         const float px = cx + std::cos(a) * r;
         const float py = cy + std::sin(a) * r;
@@ -177,7 +181,8 @@ void stampSpray(TileCanvas& canvas, float cx, float cy, float radius,
 // ясни и подравнени към решетката.
 void stampPixel(TileCanvas& canvas, float cx, float cy, float radius,
                 float tiltX, float tiltY, const BrushParams& brush,
-                float opacity, Rgba8 color, bool eraser) {
+                float opacity, Rgba8 color, bool eraser,
+                std::uint32_t seed, const StampTransform* transform) {
     if (opacity <= 0.0f) return;
 
     const int icx = static_cast<int>(std::floor(cx));
@@ -192,12 +197,11 @@ void stampPixel(TileCanvas& canvas, float cx, float cy, float radius,
     // Спрей: разпръснати отделни пиксели.
     if (brush.shape == StampShape::Spray) {
         const float spread = radius * std::max(brush.sprayRadius, 0.05f);
-        std::uint32_t seed = seedFromPos(cx, cy);
         int count = static_cast<int>(brush.sprayDensity * radius * 1.5f);
         if (count < 1)   count = 1;
         if (count > 256) count = 256;
         for (int i = 0; i < count; ++i) {
-            const float a  = rand01(seed) * 2.0f * kPi;
+            const float a  = patternAngle(rand01(seed) * 2.0f * kPi, transform);
             const float rr = std::sqrt(rand01(seed)) * spread;
             put(static_cast<int>(std::floor(cx + std::cos(a) * rr)),
                 static_cast<int>(std::floor(cy + std::sin(a) * rr)));
@@ -250,7 +254,7 @@ void stampPixel(TileCanvas& canvas, float cx, float cy, float radius,
 void stampBrush(TileCanvas& canvas, float cx, float cy, float pressure,
                 float tiltX, float tiltY,
                 const BrushParams& brush, Rgba8 color, bool eraser,
-                bool pixelMode) {
+                bool pixelMode, const StampTransform* transform) {
     const float p = clamp01(pressure);
 
     float radius = brush.size * 0.5f;
@@ -263,23 +267,29 @@ void stampBrush(TileCanvas& canvas, float cx, float cy, float pressure,
     if (opacity <= 0.0f) return;
 
     // Случайно отместване на целия отпечатък (текстура).
+    float sourceX = transform ? transform->sourceX : cx;
+    float sourceY = transform ? transform->sourceY : cy;
     if (brush.jitter > 0.0f) {
-        std::uint32_t seed = seedFromPos(cx, cy);
+        std::uint32_t seed = seedFromPos(sourceX, sourceY);
         const float a = rand01(seed) * 2.0f * kPi;
         const float r = rand01(seed) * brush.jitter * brush.size;
-        cx += std::cos(a) * r;
-        cy += std::sin(a) * r;
+        const float copyAngle = patternAngle(a, transform);
+        cx += std::cos(copyAngle) * r;
+        cy += std::sin(copyAngle) * r;
+        sourceX += std::cos(a) * r;
+        sourceY += std::sin(a) * r;
     }
+    const std::uint32_t spraySeed = brush.shape == StampShape::Spray ? seedFromPos(sourceX, sourceY) : 0;
 
     // Режим "Пиксел": твърд отпечатък без изглаждане.
     if (pixelMode) {
-        stampPixel(canvas, cx, cy, radius, tiltX, tiltY, brush, opacity, color, eraser);
+        stampPixel(canvas, cx, cy, radius, tiltX, tiltY, brush, opacity, color, eraser, spraySeed, transform);
         return;
     }
 
     switch (brush.shape) {
         case StampShape::Spray:
-            stampSpray(canvas, cx, cy, radius, brush, opacity, color, eraser);
+            stampSpray(canvas, cx, cy, radius, brush, opacity, color, eraser, spraySeed, transform);
             break;
         case StampShape::Calligraphy:
             stampCalligraphy(canvas, cx, cy, radius, tiltX, tiltY, brush,

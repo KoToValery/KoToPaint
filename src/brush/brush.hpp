@@ -31,6 +31,14 @@ struct BrushParams {
     float sprayDensity   = 1.0f;   // за спрей: брой точки (спрямо размера)
 };
 
+// Изходна позиция и преобразуване на шарката за симетрично копие.
+struct StampTransform {
+    float sourceX;
+    float sourceY;
+    float rotation;  // радиани
+    bool mirrorX;
+};
+
 // Нанася един отпечатък върху платното.
 //   cx, cy   — център в пикселни координати на платното
 //   pressure — натиск 0..1
@@ -40,6 +48,6 @@ struct BrushParams {
 void stampBrush(TileCanvas& canvas, float cx, float cy, float pressure,
                 float tiltX, float tiltY,
                 const BrushParams& brush, Rgba8 color, bool eraser,
-                bool pixelMode = false);
+                bool pixelMode = false, const StampTransform* transform = nullptr);
 
 }  // namespace kotopaint
